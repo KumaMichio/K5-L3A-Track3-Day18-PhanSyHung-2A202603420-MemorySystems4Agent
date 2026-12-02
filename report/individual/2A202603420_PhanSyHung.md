@@ -4,7 +4,7 @@
 
 - Họ và tên: Phan Sỹ Hùng
 - MSSV: 2A202603420
-- Link repo: https://github.com/KumaMichio/K5-L3A-Track3-Day18-PhanSyHung-2A202603420-MemorySystems4Agent — commit code đã chạy: commit nộp bài kế tiếp sau `fab9df1` (log trong `lab/results/` sinh từ đúng working tree của commit đó).
+- Link repo: https://github.com/KumaMichio/K5-L3A-Track3-Day18-PhanSyHung-2A202603420-MemorySystems4Agent — commit code đã chạy: `e56db4c` (log trong `lab/results/` sinh từ đúng code của commit đó).
 - Môi trường: Windows 11 (10.0.26200), Python 3.14.3, venv chỉ cài `lab/config/requirements.txt` (pytest 8.4.2, python-dotenv 1.0.1, tabulate 0.9.0). Không dùng API key, không gọi mạng.
 - Lệnh:
 
