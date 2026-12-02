@@ -1,2 +1,4 @@
-....                                                                     [100%]
-4 passed in 0.64s
+.........s.                                                              [100%]
+=========================== short test summary info ===========================
+SKIPPED [1] lab\tests\student\test_bonus.py:122: could not import 'langchain_core': No module named 'langchain_core'
+10 passed, 1 skipped in 0.70s

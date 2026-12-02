@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from config import DEFAULT_CONFIDENCE_THRESHOLD
 from vi_text import find_known_locations, normalize_text, split_sentences
 
 # Schema gợi ý (CHO SẴN): các field mà câu hỏi recall trong `lab/raw-data/` cần tới.
@@ -48,7 +49,7 @@ def estimate_tokens(text: str) -> int:
 # ---------------------------------------------------------------------------
 
 _SAFE_USER_ID = re.compile(r"[\w][\w.-]{0,127}")
-_FACT_LINE = re.compile(r"^- ([a-z_]+)(?: \([^)]*\))?: (.*)$")
+_FACT_LINE = re.compile(r"^- ([a-z_]+)(?: \([^)]*\))?: (.*?)(?:\s*<!-- seen=(\d+) n=(\d+) -->)?$")
 _PROFILE_HEADER = "# User.md\n\n"
 
 
@@ -106,16 +107,33 @@ class UserProfileStore:
 
         return parse_profile_facts(self.read_text(user_id))
 
-    def upsert_facts(self, user_id: str, updates: dict[str, str]) -> bool:
-        """Cập nhật fact vào User.md; giữ nguyên các dòng không phải fact. Trả True nếu file đổi."""
+    def fact_meta(self, user_id: str) -> dict[str, tuple[int, int]]:
+        """Bonus B2: `{field: (seen_epoch_seconds, mention_count)}` cho các fact có metadata."""
+
+        return parse_profile_meta(self.read_text(user_id))
+
+    def upsert_facts(self, user_id: str, updates: dict[str, str], now: float | None = None) -> bool:
+        """Cập nhật fact vào User.md; giữ nguyên các dòng không phải fact. Trả True nếu file đổi.
+
+        Khi `now` được truyền (bật decay), mỗi fact được cập nhật/nhắc lại ghi kèm
+        `<!-- seen=<epoch> n=<số lần xác nhận> -->`; giá trị mới (correction) đặt lại n = 1.
+        """
 
         if not updates:
             return False
         content = self.read_text(user_id)
         current = parse_profile_facts(content)
+        meta = parse_profile_meta(content)
         merged = merge_facts(current, updates)
+        touched = {key for key in updates if key in merged}
+        if now is not None:
+            stamp = int(now)
+            for key in touched:
+                _, count = meta.get(key, (stamp, 0))
+                same_value = merged[key] == current.get(key) or key in LIST_FIELDS
+                meta[key] = (stamp, count + 1 if same_value else 1)
         changed_keys = [key for key in merged if merged[key] != current.get(key)]
-        if not changed_keys:
+        if not changed_keys and now is None:
             return False
 
         lines = content.splitlines() if content else _PROFILE_HEADER.rstrip("\n").splitlines() + [""]
@@ -124,18 +142,71 @@ class UserProfileStore:
             match = _FACT_LINE.match(line)
             if match and match.group(1) in merged:
                 key = match.group(1)
-                lines[index] = _fact_line(key, merged[key])
+                lines[index] = _fact_line(key, merged[key], meta.get(key))
                 seen.add(key)
         for key in merged:
             if key not in seen:
-                lines.append(_fact_line(key, merged[key]))
-        self.write_text(user_id, "\n".join(lines).rstrip("\n") + "\n")
+                lines.append(_fact_line(key, merged[key], meta.get(key)))
+        new_content = "\n".join(lines).rstrip("\n") + "\n"
+        if new_content == content:
+            return False
+        self.write_text(user_id, new_content)
         return True
 
+    def active_facts(self, user_id: str, now: float | None = None, policy: "DecayPolicy | None" = None) -> dict[str, str]:
+        """Fact còn hiệu lực: bỏ fact đã phân rã dưới ngưỡng (nếu có policy + metadata)."""
 
-def _fact_line(key: str, value: str) -> str:
+        facts = self.facts(user_id)
+        if policy is None or now is None:
+            return facts
+        meta = self.fact_meta(user_id)
+        return {k: v for k, v in facts.items() if not policy.is_stale(k, meta.get(k), now)}
+
+    def prune_stale(self, user_id: str, now: float, policy: "DecayPolicy") -> list[str]:
+        """Bonus B2: xoá dòng fact đã phân rã khỏi User.md; trả danh sách field bị xoá."""
+
+        content = self.read_text(user_id)
+        meta = parse_profile_meta(content)
+        removed: list[str] = []
+        kept: list[str] = []
+        for line in content.splitlines():
+            match = _FACT_LINE.match(line)
+            if match and policy.is_stale(match.group(1), meta.get(match.group(1)), now):
+                removed.append(match.group(1))
+                continue
+            kept.append(line)
+        if removed:
+            self.write_text(user_id, "\n".join(kept).rstrip("\n") + "\n")
+        return removed
+
+
+@dataclass(frozen=True)
+class DecayPolicy:
+    """Bonus B2: strength = số lần xác nhận × 0.5^(tuổi / half_life). Dưới `min_strength` → stale.
+
+    Fact trong `exempt` (mặc định: tên) không phân rã. Fact không có metadata không bị phân rã.
+    Ví dụ half_life 30 ngày, min 0.25: nhắc 1 lần → quên sau 60 ngày; nhắc 4 lần → sau 120 ngày.
+    """
+
+    half_life_days: float = 30.0
+    min_strength: float = 0.25
+    exempt: frozenset[str] = frozenset({"name"})
+
+    def strength(self, meta: tuple[int, int], now: float) -> float:
+        seen, count = meta
+        age_days = max(0.0, now - seen) / 86400.0
+        return count * 0.5 ** (age_days / self.half_life_days)
+
+    def is_stale(self, key: str, meta: tuple[int, int] | None, now: float) -> bool:
+        if key in self.exempt or meta is None:
+            return False
+        return self.strength(meta, now) < self.min_strength
+
+
+def _fact_line(key: str, value: str, meta: tuple[int, int] | None = None) -> str:
     label = PROFILE_FIELDS.get(key)
-    return f"- {key} ({label}): {value}" if label else f"- {key}: {value}"
+    line = f"- {key} ({label}): {value}" if label else f"- {key}: {value}"
+    return f"{line} <!-- seen={meta[0]} n={meta[1]} -->" if meta else line
 
 
 def parse_profile_facts(content: str) -> dict[str, str]:
@@ -145,6 +216,15 @@ def parse_profile_facts(content: str) -> dict[str, str]:
         if match and match.group(2).strip():
             facts[match.group(1)] = match.group(2).strip()
     return facts
+
+
+def parse_profile_meta(content: str) -> dict[str, tuple[int, int]]:
+    meta: dict[str, tuple[int, int]] = {}
+    for line in (content or "").splitlines():
+        match = _FACT_LINE.match(line.strip())
+        if match and match.group(3):
+            meta[match.group(1)] = (int(match.group(3)), int(match.group(4)))
+    return meta
 
 
 def _split_items(value: str) -> list[str]:
@@ -326,18 +406,64 @@ def _extract_interests(sentence: str) -> list[str]:
     return items
 
 
-def extract_profile_updates(message: str) -> dict[str, str]:
-    """Chuyển lời khẳng định của user thành fact ổn định theo `PROFILE_FIELDS`.
+# ---------------------------------------------------------------------------
+# Bonus B1: confidence cho từng fact ứng viên
+# ---------------------------------------------------------------------------
+
+SINGLE_FIELDS = ("name", "location", "profession", "favorite_drink", "favorite_food", "pet")
+# Ngôn ngữ dè dặt / dự định: chưa phải fact hiện tại.
+_HEDGE_MARKERS = (
+    "có lẽ", "hình như", "chắc là", "có thể sẽ", "dự định", "mình định", "tôi định", "đang cân nhắc",
+    "sắp ", "biết đâu", "không chắc", "đang tính", "chưa chắc", "nghĩ là",
+)
+# Mốc thời gian ngắn: thường là hoạt động tạm thời, không phải nơi ở/nghề ổn định.
+_TEMPORARY_MARKERS = ("hôm nay", "tối nay", "sáng nay", "chiều nay", "hôm qua", "tối qua")
+_CORRECTION_MARKERS = ("đính chính", "giờ ", "không còn", "chuyển sang", "cập nhật", "thực ra")
+
+CONFIDENCE_EXPLICIT = 0.9
+CONFIDENCE_IMPLICIT = 0.75
+CONFIDENCE_STYLE = 0.8
+CONFIDENCE_TEMPORARY = 0.5
+CONFIDENCE_HEDGED = 0.35
+
+
+@dataclass(frozen=True)
+class FactCandidate:
+    field: str
+    value: str
+    confidence: float
+    sentence: str
+
+
+def _sentence_confidence(sentence: str, base: float, field_name: str) -> float:
+    lowered = f" {sentence.casefold()} "
+    if field_name in SINGLE_FIELDS:
+        if any(marker in lowered for marker in _HEDGE_MARKERS):
+            return CONFIDENCE_HEDGED
+        if field_name in ("location", "profession") and any(m in lowered for m in _TEMPORARY_MARKERS):
+            return CONFIDENCE_TEMPORARY
+        if any(marker in lowered for marker in _CORRECTION_MARKERS):
+            return min(1.0, base + 0.05)
+    return base
+
+
+def extract_profile_candidates(message: str) -> list[FactCandidate]:
+    """Trích mọi fact ứng viên kèm confidence (0–1), theo thứ tự xuất hiện.
 
     - Bỏ câu hỏi / yêu cầu nhắc lại (không lưu câu hỏi thành fact).
     - Đính chính: tách mệnh đề theo dấu phẩy, "chứ", "nhưng"...; mệnh đề phủ định ("không còn",
       "lúc đầu") bị bỏ, mệnh đề khẳng định mới thắng → giá trị mới ghi đè giá trị cũ.
     - Nhiễu: mệnh đề chứa "chỉ là nơi", "đi họp", "câu đùa"... không thay nơi ở/nghề thật.
+    - Confidence: khuôn tường minh 0.9 (+0.05 nếu là đính chính), suy luận lỏng 0.75,
+      hoạt động tạm thời ("hôm nay") 0.5, câu dè dặt/dự định ("có lẽ", "sắp") 0.35.
     """
 
-    updates: dict[str, str] = {}
-    styles: list[str] = []
-    interests: list[str] = []
+    candidates: list[FactCandidate] = []
+
+    def add(field_name: str, value: str, base: float, sentence: str) -> None:
+        confidence = _sentence_confidence(sentence, base, field_name)
+        candidates.append(FactCandidate(field_name, value, round(confidence, 2), sentence))
+
     for sentence in split_sentences(message):
         if is_question(sentence) or sentence.casefold().startswith(_REQUEST_PREFIXES):
             continue
@@ -346,38 +472,61 @@ def extract_profile_updates(message: str) -> dict[str, str]:
         if name_match:
             name = _clean_value(name_match.group(1))
             if name and len(name.split()) <= 5:
-                updates["name"] = name
+                add("name", name, CONFIDENCE_EXPLICIT, sentence)
 
         location = _extract_location(sentence)
         if location:
-            updates["location"] = location
+            add("location", location, CONFIDENCE_EXPLICIT, sentence)
 
         profession = _extract_profession(sentence)
         if profession:
-            updates["profession"] = profession
+            add("profession", profession, CONFIDENCE_EXPLICIT, sentence)
 
-        for pattern in _DRINK_PATTERNS:
+        for base, pattern in zip((CONFIDENCE_EXPLICIT, CONFIDENCE_IMPLICIT), _DRINK_PATTERNS):
             match = pattern.search(sentence)
             if match and _clean_value(match.group(1)):
-                updates["favorite_drink"] = _clean_value(match.group(1))
+                add("favorite_drink", _clean_value(match.group(1)), base, sentence)
                 break
 
         food = _FOOD_PATTERN.search(sentence)
         if food and _clean_value(food.group(1)):
-            updates["favorite_food"] = _clean_value(food.group(1))
+            add("favorite_food", _clean_value(food.group(1)), CONFIDENCE_EXPLICIT, sentence)
 
         pet = _PET_PATTERN.search(sentence)
         if pet and _clean_value(pet.group(1)):
-            updates["pet"] = _clean_value(pet.group(1))
+            add("pet", _clean_value(pet.group(1)), CONFIDENCE_EXPLICIT, sentence)
 
-        styles.extend(s for s in _extract_style(sentence) if s not in styles)
-        interests.extend(i for i in _extract_interests(sentence) if i not in interests)
+        styles = _extract_style(sentence)
+        if styles:
+            add("response_style", ", ".join(styles), CONFIDENCE_STYLE, sentence)
+        interests = _extract_interests(sentence)
+        if interests:
+            add("interests", ", ".join(interests), CONFIDENCE_IMPLICIT, sentence)
+    return candidates
 
-    if styles:
-        updates["response_style"] = ", ".join(styles)
-    if interests:
-        updates["interests"] = ", ".join(interests)
+
+def candidates_to_updates(candidates: list[FactCandidate], min_confidence: float) -> dict[str, str]:
+    """Giữ ứng viên có confidence >= ngưỡng; field đơn lấy giá trị cuối, field danh sách gộp."""
+
+    updates: dict[str, str] = {}
+    for candidate in candidates:
+        if candidate.confidence < min_confidence:
+            continue
+        if candidate.field in LIST_FIELDS and candidate.field in updates:
+            updates = merge_facts(updates, {candidate.field: candidate.value})
+        else:
+            updates[candidate.field] = candidate.value
     return updates
+
+
+def extract_profile_updates(message: str, min_confidence: float = DEFAULT_CONFIDENCE_THRESHOLD) -> dict[str, str]:
+    """Chuyển lời khẳng định của user thành fact ổn định (dict field → giá trị).
+
+    Chỉ trả fact có confidence >= `min_confidence` (mặc định = `LabConfig.confidence_threshold`).
+    Xem `extract_profile_candidates` cho quy tắc câu hỏi / đính chính / nhiễu / confidence.
+    """
+
+    return candidates_to_updates(extract_profile_candidates(message), min_confidence)
 
 
 # ---------------------------------------------------------------------------

@@ -1,0 +1,58 @@
+Live benchmark · provider=ollama · model=qwen2.5:1.5b · temperature=0
+
+## Long-context stress benchmark (live)
+1 conversation(s), 16 turns, 3 recall questions
+
+| Agent    |   Agent tokens only |   Prompt tokens processed |   Cross-session recall |   Response quality |   Memory growth (bytes) |   Compactions |
+|----------|---------------------|---------------------------|------------------------|--------------------|-------------------------|---------------|
+| Baseline |                5289 |                     40196 |                  0.167 |               1.83 |                       0 |             0 |
+| Advanced |                5337 |                     12976 |                  1     |               5    |                     361 |            28 |
+
+- Baseline: 107.2s, provider-reported input tokens = 41346
+    > Tên: Anh/Chị A Nghề nghiệp: Nhân viên marketing Nơi ở: Thành phố Hồ Chí Minh Style trả lời: Hiểu biết, trực tiếp, tích cực.
+    > - Huế: Nghề nghiệp là giáo viên, nơi ở là Đà Nẵng. - Hà Nội: Nghề nghiệp là nhân viên kinh doanh, nơi ở là Hà Nội. - Product Manager: Nghề nghiệp là kỹ sư IT, nơi ở là New York.
+    > Tên: Tú Style trả lời: ngắn gọn, trực tiếp, không bịa đặt.
+- Advanced: 87.1s, provider-reported input tokens = 16587
+    > - name: DũngCT Stress - profession: MLOps engineer - location: Đà Nẵng - response_style: ngắn gọn, 3 bullet, nhấn trade-off, có ví dụ thực chiến, có cấu trúc
+    > - Profession: MLOps engineer - Location: Đà Nẵng
+    > Tên: DũngCT Stress Style trả lời: ngắn gọn, 3 bullet, nhấn trade-off, có ví dụ thực chiến, có cấu trúc
+
+## Standard benchmark (live)
+10 conversation(s), 101 turns, 14 recall questions
+
+| Agent    |   Agent tokens only |   Prompt tokens processed |   Cross-session recall |   Response quality |   Memory growth (bytes) |   Compactions |
+|----------|---------------------|---------------------------|------------------------|--------------------|-------------------------|---------------|
+| Baseline |                4549 |                     20281 |                  0.179 |                1.8 |                       0 |             0 |
+| Advanced |                6016 |                     37630 |                  1     |                5   |                     612 |             4 |
+
+- Baseline: 69.5s, provider-reported input tokens = 33042
+    > - Bạn tên là Nguyễn Văn A.   - Bạn thích uống nước cam.
+    > Style trả lời: Tích cực, nhanh nhẹn, trực tiếp.  Đồ uống yêu thích: Cà phê sữa nóng.
+    > Tên bạn là Nguyễn Văn Anh, bạn thích kiểu trả lời ngắn gọn, trực tiếp và dễ hiểu.
+    > Tôi không thể xác định vị trí bạn hiện tại.
+    > - Món ăn yêu thích của tôi là sushi. - Tôi nuôi con gái.
+    > DũngCT là một người bạn của tôi. Mối quan tâm chính của tôi là công việc và sự nghiệp.
+    > Bạn đang làm việc trong ngành dịch vụ khách sạn. Bạn hiện đang ở Huế.
+    > Nghề hiện tại là trợ lý cá nhân.
+    > - Tôi thích trả lời ngắn gọn và trực tiếp. - Hiện tại tôi đang ở Hà Nội.
+    > Tôi không có sở thích ăn uống.
+    > Tôi đang ở nhà. Tôi không có con.
+    > Tên: [Tên bạn]  Nghề nghiệp hiện tại: [Tên công ty bạn đang làm việc]  Một số mối quan tâm kỹ thuật chính: [Một hoặc hai lĩnh vực bạn đang quan tâm hoặc đang học hỏi]
+    > - Tên: Bạn - Nơi ở: Hà Nội - Nghề nghiệp: Trợ lý cá nhân - Đồ uống yêu thích: Cà phê - Style trả lời: Hiểu biết, nhanh nhẹn, chuyên nghiệp
+    > Xin lỗi, tôi không có thông tin về bạn.
+- Advanced: 116.2s, provider-reported input tokens = 58394
+    > Tên bạn là DũngCT, đồ uống yêu thích của bạn là cà phê sữa đá.
+    > - Style trả lời mong muốn: ngắn gọn, rõ ý, có ví dụ thực tế, dạng bullet - Đồ uống yêu thích: cà phê sữa đá
+    > - name: DũngCT - response_style: ngắn gọn, rõ ý, có ví dụ thực tế, dạng bullet
+    > DũngCT đang ở Huế.
+    > - Món ăn yêu thích: mì Quảng - Thú cưng: corgi tên Bơ
+    > DũngCT là một backend engineer chuyên về kỹ thuật Python, AI ứng dụng, và RAG. Anh ấy cũng thích nghe lo-fi buổi tối và làm việc với AI agent.
+    > - Mô hình: MLOps engineer - Nơi ở: Huế
+    > Nghề hiện tại là MLOps engineer.
+    > - style: ngắn gọn, rõ ý, có ví dụ thực tế, dạng bullet, có ví dụ thực chiến, nhấn trade-off, có cấu trúc - location: Huế
+    > - Đồ uống yêu thích: cà phê sữa đá - Món ăn yêu thích: mì Quảng
+    > - Location: Huế - Pet: Corgi tên Bơ
+    > - Tên: DũngCT - Nghề nghiệp hiện tại: MLOps engineer - Mối quan tâm kỹ thuật chính: Python, AI ứng dụng, RAG, evaluation, nghe lo-fi buổi tối, AI agent, benchmark memory, markdown
+    > - name: DũngCT - location: Huế - profession: MLOps engineer - favorite_drink: cà phê sữa đá - response_style: ngắn gọn, rõ ý, có ví dụ thực tế, dạng bullet, có ví dụ thực chiến, nhấn trade-off, có cấu trúc
+    > - name: DũngCT - favorite_food: mì Quảng - pet: corgi tên Bơ
+

@@ -1,0 +1,27 @@
+Offline benchmark · compact_threshold_tokens=600 · compact_keep_messages=4
+
+## Bonus B1 — confidence threshold
+Probe ngoài dataset: câu dè dặt ('Có lẽ…', 'đang cân nhắc…') = 0.35, hoạt động tạm thời
+('Hôm nay…') = 0.5, khuôn tường minh = 0.9, đính chính = 0.95. Điểm probe = recall, nhưng 0
+nếu trả lời kèm giá trị sai/cũ.
+
+|   Threshold |   Probe score | Probe answers                                                                              |   Standard recall |   Stress recall |
+|-------------|---------------|--------------------------------------------------------------------------------------------|-------------------|-----------------|
+|        0    |         0.333 | Tên: Khánh Linh / Nơi ở hiện tại: Hà Nội / Nghề nghiệp hiện tại: product manager           |             1     |           1     |
+|        0.7  |         1     | Tên: Khánh Linh / Nơi ở hiện tại: Cần Thơ / Nghề nghiệp hiện tại: data engineer            |             1     |           1     |
+|        0.95 |         0.333 | Tên: chưa có thông tin / Nơi ở hiện tại: Cần Thơ / Nghề nghiệp hiện tại: chưa có thông tin |             0.357 |           0.333 |
+
+## Bonus B2 — memory decay (đồng hồ giả lập, xác định)
+strength = n_xác_nhận × 0.5^(tuổi_ngày / 30); quên khi < 0.25; 'tên' không phân rã. Mèo được nhắc 3 lần (ngày 0, 5, 10), các fact khác 1 lần (ngày 0).
+
+| Mode      |   Ngày | Còn nhớ                      |   User.md (bytes) |
+|-----------|--------|------------------------------|-------------------|
+| Decay off |     10 | tên, nơi ở, món ăn, thú cưng |               166 |
+| Decay off |     45 | tên, nơi ở, món ăn, thú cưng |               166 |
+| Decay off |     75 | tên, nơi ở, món ăn, thú cưng |               166 |
+| Decay off |    130 | tên, nơi ở, món ăn, thú cưng |               166 |
+| Decay on  |     10 | tên, nơi ở, món ăn, thú cưng |               282 |
+| Decay on  |     45 | tên, nơi ở, món ăn, thú cưng |               282 |
+| Decay on  |     75 | tên, thú cưng                |               126 |
+| Decay on  |    130 | tên                          |                63 |
+

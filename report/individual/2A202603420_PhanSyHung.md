@@ -13,9 +13,9 @@ python -m venv .venv && source .venv/Scripts/activate   # PowerShell: .venv\Scri
 python -m pip install -r lab/config/requirements.txt
 python lab/tools/check_frozen.py                          # FROZEN OK: 39/39
 python lab/tools/test_lab.py lab/tests/autograder -q      # 27 passed
-python lab/tools/test_lab.py lab/tests/student -q         # 4 passed
+python lab/tools/test_lab.py lab/tests/student -q         # 4 core + 6 bonus passed, 1 skipped (test B3 cần langchain_core; pass trong venv live)
 python lab/src/benchmark.py                               # 2 bảng, chạy 2 lần cho output giống hệt
-python lab/tools/test_lab.py -q                           # 51 passed
+python lab/tools/test_lab.py -q                           # 57 passed, 1 skipped
 ```
 
 ## Thiết kế CP1–CP3
@@ -113,19 +113,75 @@ Log đầy đủ: [`lab/results/benchmark.txt`](../../lab/results/benchmark.txt)
 - Summary `Notes:` chỉ giữ câu đầu ≤ 80 ký tự của 6 message user gần nhất; chi tiết như số liệu WMO/X-59 trong stress test **bị mất** sau compact. Fact ổn định không mất nhờ `Facts:` + `User.md`, nhưng nội dung hội thoại dài thì có. Đây là lý do test prompt-load không tự chứng minh summary đủ.
 - So khớp chuỗi: một response liệt kê cả "Đà Nẵng, Huế" vẫn được recall = 1 dù sai nghĩa. Thiết kế `answer_from_facts` chỉ in giá trị hiện tại để tránh điều này, và test correction kiểm tra cả giá trị **không** được xuất hiện.
 
-**Bốn test cá nhân** (`lab/tests/student/test_agents.py`, log [`pytest-student.txt`](../../lab/results/pytest-student.txt): 4 passed). Mọi test dùng `tmp_path` qua `make_config` (state riêng, `threshold=120`, `keep=2`) và dữ liệu **ngoài dataset** (tên, thành phố, nghề khác):
+**Bốn test cá nhân** (`lab/tests/student/test_agents.py`; log [`pytest-student.txt`](../../lab/results/pytest-student.txt) gồm 4 test này + 6 test bonus: 10 passed, 1 skipped). Mọi test dùng `tmp_path` qua `make_config` (state riêng, `threshold=120`, `keep=2`) và dữ liệu **ngoài dataset** (tên, thành phố, nghề khác):
 1. `test_user_markdown_read_write_edit` — CRUD, edit chỉ lần đầu, edit miss = False, đọc lại từ instance mới, `minh`/`Minh` không dùng chung file, 5 id độc bị `ValueError`; agent học "Hải Phòng / data analyst" → đính chính "Cần Thơ / ML engineer" + nhiễu "Singapore chỉ là nơi đi công tác" + câu hỏi → file chỉ còn giá trị mới.
 2. `test_compact_trigger` — ≥ 2 lần nén, recent đúng nội dung + thứ tự, fact ở message đầu ("Bảo Châu", "mèo tên Mướp") còn trong summary, summary ngắn hơn phần bị thay, thread khác không bị ảnh hưởng.
 3. `test_cross_session_recall` — Baseline nhớ cùng thread / quên thread mới; Advanced instance mới trả lời đủ tên + nơi ở + nghề; user thứ hai không lẫn.
 4. `test_compact_reduces_prompt_load_on_long_thread` — 31 lượt dài: Advanced compact, prompt < 1/3 Baseline, token hội thoại xấp xỉ nhau, và vẫn nhớ tên + đồ uống nêu ở lượt đầu.
 
-Log autograder: [`pytest-core.txt`](../../lab/results/pytest-core.txt) (27 passed); toàn bộ suite 51 passed.
+Log autograder: [`pytest-core.txt`](../../lab/results/pytest-core.txt) (27 passed); toàn bộ suite 57 passed, 1 skipped.
 
 **Một lỗi đã tìm và sửa.** Lần chạy benchmark đầu, Advanced Standard recall = **0.929** (13.5/14). Debug theo từng câu cho thấy câu "Nhắc lại style trả lời mình thích và đồ uống yêu thích của mình." nhận response "Đã ghi nhận." — nó không kết thúc bằng `?` và không chứa "giúp", nên bị coi là câu khẳng định. Không thể coi mọi câu bắt đầu bằng "Nhắc lại" là câu hỏi, vì turn cuối stress ("Nhắc lại lần cuối cho chắc: tên DũngCT Stress, …") là lời khẳng định chứa fact. Cách sửa (`is_recall_request`): câu bắt đầu bằng `nhắc lại / nhớ lại / kể lại` là yêu cầu **chỉ khi** không trích được fact nào từ câu đó. Kiểm lại: recall Standard = 1.0, Stress vẫn 1.0, 27 autograder vẫn pass. Lỗi phụ: interest rác "tin này" (từ "Mình thích tin này vì…") do "tin" là chữ ASCII → thêm danh sách từ tiếng Việt không dấu bị loại.
 
 ## Bonus và tự đánh giá
 
-Không thực hiện bonus (B1 confidence threshold, B2 decay, B3 live mode). `LabConfig.confidence_threshold` không được dùng; `_maybe_build_langchain_agent` ném `NotImplementedError` rõ ràng.
+Bonus được thêm **sau** bản nộp core (`e56db4c`) và không làm đổi kết quả core: `benchmark.txt` chạy lại trên code có bonus vẫn giống từng byte, autograder vẫn 27/27. Test bonus nằm riêng ở [`lab/tests/student/test_bonus.py`](../../lab/tests/student/test_bonus.py) (6 test, 7 trường hợp).
+
+Tái hiện:
+
+```bash
+python lab/src/benchmark.py --bonus        # B1 + B2 offline → lab/results/bonus-offline.txt
+# B3, trong venv riêng đã cài lab/config/requirements-live.txt, với Ollama local:
+ollama pull qwen2.5:1.5b
+LLM_PROVIDER=ollama LLM_MODEL=qwen2.5:1.5b LAB_FORCE_OFFLINE=0 python lab/src/benchmark.py --live
+                                           # → lab/results/bonus-live-benchmark.txt
+```
+
+### B1 — Confidence threshold có tác dụng
+
+`extract_profile_candidates` trả mọi fact ứng viên kèm confidence: khuôn tường minh ("mình sống ở X") = 0.9, có dấu hiệu đính chính ("đính chính", "giờ", "chuyển sang") = 0.95, suy luận lỏng (interest, "mình vẫn uống X") = 0.75, style = 0.8, hoạt động tạm thời cho nơi ở/nghề ("hôm nay", "tối nay") = 0.5, câu dè dặt/dự định ("có lẽ", "đang cân nhắc", "sắp", "dự định") = 0.35. `AdvancedAgent` chỉ ghi fact có confidence ≥ `config.confidence_threshold` (mặc định 0.7) và trả các fact bị bỏ trong `skipped_low_confidence` để kiểm tra. `extract_profile_updates` giữ đúng hợp đồng `dict[str, str]`.
+
+Đối chứng với hội thoại ngoài dataset (sống ở Hải Phòng, làm data engineer → "Có lẽ năm sau chuyển sang Đà Lạt" → đính chính "thực ra đã chuyển sang Cần Thơ" → "Hôm nay làm việc ở Hà Nội" → "đang cân nhắc làm product manager"); điểm = recall nhưng bằng 0 nếu câu trả lời có giá trị sai/cũ:
+
+| Ngưỡng | Điểm probe | Câu trả lời | Recall Standard | Recall Stress |
+|---:|---:|---|---:|---:|
+| 0.0 | 0.333 | Hà Nội / product manager (sai) | 1.000 | 1.000 |
+| **0.7** | **1.000** | Cần Thơ / data engineer | 1.000 | 1.000 |
+| 0.95 | 0.333 | Cần Thơ, nhưng tên và nghề = "chưa có thông tin" | 0.357 | 0.333 |
+
+Không lọc thì hoạt động tạm thời và dự định ghi đè fact thật. Ngưỡng quá cao lại bỏ cả fact tường minh, làm recall dataset rơi xuống ~0.35. Ngưỡng 0.7 là điểm cân bằng. Rủi ro: confidence là heuristic theo từ khóa, nên câu "có lẽ" dùng như từ đệm cho một fact thật sẽ bị bỏ.
+
+### B2 — Memory decay có kiểm soát
+
+Khi bật (`MEMORY_DECAY_HALF_LIFE_DAYS`, hoặc gán `agent.decay_policy`), mỗi dòng fact trong `User.md` mang `<!-- seen=<epoch> n=<số lần xác nhận> -->`. Nhắc lại cùng giá trị thì `n += 1`; giá trị mới (correction) thì `n = 1`. `strength = n × 0.5^(tuổi_ngày / half_life)`; fact có strength < `min_strength` bị loại khỏi câu trả lời và bị xóa khỏi file (`prune_stale`). `name` được miễn phân rã. Mặc định decay **tắt**, nên core không đổi. Thời gian lấy qua `agent.clock` nên test hoàn toàn xác định.
+
+Đối chứng (half-life 30 ngày, ngưỡng 0.25; mèo được nhắc 3 lần ở ngày 0/5/10, các fact khác nhắc 1 lần ở ngày 0):
+
+| Chế độ | Ngày 10 | Ngày 45 | Ngày 75 | Ngày 130 |
+|---|---|---|---|---|
+| Decay off | tên, nơi ở, món ăn, thú cưng (166 B) | như cũ (166 B) | như cũ (166 B) | như cũ (166 B) |
+| Decay on | tên, nơi ở, món ăn, thú cưng (282 B) | như cũ (282 B) | tên, thú cưng (126 B) | tên (63 B) |
+
+Tác động: memory bị chặn tăng trưởng, và fact được xác nhận nhiều lần sống lâu hơn. Nguy cơ: **quên fact vẫn đúng**. Người dùng vẫn sống ở Đà Lạt ở ngày 75, nhưng agent đã quên vì không ai nhắc lại. Test `test_b2_decay_forgets_unconfirmed_facts_on_schedule` kiểm cả việc nhắc lại thì fact hồi phục. Metadata cũng làm file lớn hơn khi chưa phân rã (282 so với 166 B). Thực tế nên chỉ áp decay cho field dễ thay đổi (nơi ở, sở thích), không áp cho tên hay dị ứng, hoặc hỏi xác nhận thay vì xóa thẳng.
+
+### B3 — Live mode
+
+`_maybe_build_langchain_agent` ở cả hai agent dùng `build_chat_model(config.model)` (không sửa `model_provider.py`), giới hạn output 200 token, và chỉ bật khi `config.live_mode` và `force_offline=False`. Test và benchmark offline luôn ép offline. Baseline live gửi system prompt + toàn bộ lịch sử thread. Advanced live gửi system prompt có `User.md` + summary + recent messages. Việc **ghi** memory vẫn dùng extractor + confidence + decay offline, nên xác định và kiểm toán được. Token provider báo về được cộng riêng (`live_input_tokens`). Test `test_b3_live_path_injects_profile_and_counts_tokens` dùng model giả, không gọi mạng.
+
+Chạy thật với Ollama local, `qwen2.5:1.5b`, temperature 0, GPU GTX 1050 Ti 4 GB (log [`bonus-live-benchmark.txt`](../../lab/results/bonus-live-benchmark.txt); không có API key hay secret nào, vì Ollama chạy local):
+
+| Suite | Agent | Recall offline → live | Quality live | Prompt (ước lượng) | Input token provider báo | Thời gian |
+|---|---|---|---:|---:|---:|---:|
+| Stress | Baseline | 0 → 0.167 | 1.83 | 40196 | 41346 | 107 s |
+| Stress | Advanced | 1 → **1** | 5 | 12976 | 16587 | 87 s |
+| Standard | Baseline | 0 → 0.179 | 1.8 | 20281 | 33042 | 70 s |
+| Standard | Advanced | 1 → **1** | 5 | 37630 | 58394 | 116 s |
+
+Nhận xét:
+- Baseline live "đạt" 0.17–0.18 recall chỉ nhờ **bịa** ("Nguyễn Văn A", "nước cam", "Hà Nội", "nuôi con gái") hoặc chép lại từ câu hỏi. Điều này cho thấy recall so khớp chuỗi không phân biệt được trả lời đúng với trùng hợp.
+- Advanced giữ recall 1 với model thật vì fact nằm sẵn trong prompt. Có một câu trả lời đúng tại thời điểm hỏi nhưng dễ nhầm: ở conv-05 model nói "backend engineer", vì correction sang MLOps chỉ xuất hiện ở conv-06.
+- Response thật dài hơn response offline, nên compact kích hoạt nhiều hơn (Stress: 28 lần so với 11 offline; Standard: 4 so với 0). Trade-off ngắn/dài vẫn giữ: Advanced tốn hơn ~1.8× ở Standard nhưng chỉ bằng ~1/3 Baseline ở Stress. Input token provider báo cao hơn ước lượng (chat template, system prompt, tokenizer tiếng Việt), nhưng chênh lệch giữa hai agent cùng chiều.
+- Chi phí và rủi ro: chạy local không tốn tiền nhưng chậm (~1 s/lượt) và model 1.5B trả lời kém. Với API trả phí, chi phí tỉ lệ với cột input token (khoảng 58k token cho Standard Advanced). Gửi hồ sơ người dùng lên provider ngoài là rủi ro riêng tư, nên demo chỉ dùng dữ liệu giả. Kết quả live không xác định tuyệt đối giữa các phiên bản model/runtime, nên không thay cho phép đo offline.
 
 | Mã | Tiêu chí | Tự chấm |
 |---|---|---:|
@@ -140,7 +196,10 @@ Không thực hiện bonus (B1 confidence threshold, B2 decay, B3 live mode). `L
 | C9 | Test cá nhân | 5/5 |
 | C10 | Báo cáo + bằng chứng | 10/10 |
 | | **Bắt buộc** | **98/100** |
-| | **Bonus** | **0/10** |
+| B1 | Confidence threshold | 3/3 |
+| B2 | Memory decay | 3/3 |
+| B3 | Live mode (Ollama local) | 3/4. Đã chạy và đối chứng thật, nhưng chỉ với một model nhỏ local, chưa thử provider có API key |
+| | **Bonus** | **9/10** |
 
 ## AI, tài liệu tham khảo và khó khăn
 
